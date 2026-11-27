@@ -1,0 +1,12 @@
+Flask
+Flask-Cors
+torch
+torchvision
+transformers
+Pillow
+accelerate
+requests
+sentence-transformers
+faiss-cpu
+scikit-learn
+numpy
