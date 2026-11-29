@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import {
   FiHeart,
   FiPlay,
@@ -21,6 +21,13 @@ const hashHue = (seed) =>
 
 const truncateText = (text, maxLength = 20) =>
   text.length <= maxLength ? text : text.substring(0, maxLength) + "...";
+
+// Mở YouTube tìm bài hát theo tên và ca sĩ.
+function openYouTubeSearch(song) {
+  const query = `${song.title ?? ""} ${song.artist ?? ""}`.trim();
+  const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
+  window.open(url, "_blank", "noopener,noreferrer");
+}
 
 // Spotify dùng player thấp (152px), nguồn khác dùng tỉ lệ video
 function getPlayerProps(url) {
@@ -61,14 +68,51 @@ function buildPageNumbers(current, total) {
 
 /* ---------- Thành phần nhỏ ---------- */
 
-function VinylDisc({ seed, spinning, className = "" }) {
+const artworkCache = new Map();
+
+function VinylDisc({ seed, song, spinning, className = "" }) {
+  const [artwork, setArtwork] = useState("");
+
+  useEffect(() => {
+    const title = song?.title ?? "";
+    const artist = song?.artist ?? "";
+    const query = `${title} ${artist}`.trim();
+    if (!query) return;
+
+    if (artworkCache.has(query)) {
+      setArtwork(artworkCache.get(query) || "");
+      return;
+    }
+
+    let cancelled = false;
+    fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(query)}&entity=song&limit=1`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const smallImage = data?.results?.[0]?.artworkUrl100 || "";
+        // iTunes cung cấp URL có thể đổi kích thước ảnh; ưu tiên ảnh lớn để không bị mờ khi phủ mặt đĩa.
+        const image = smallImage.replace(/\d+x\d+bb\.(jpg|png)$/i, "1000x1000bb.$1");
+        artworkCache.set(query, image);
+        if (!cancelled) setArtwork(image);
+      })
+      .catch(() => {
+        artworkCache.set(query, "");
+        if (!cancelled) setArtwork("");
+      });
+
+    return () => { cancelled = true; };
+  }, [song?.title, song?.artist]);
+
   return (
     <div
       className={`vinyl ${spinning ? "is-spinning" : ""} ${className}`}
       style={{ "--hue": hashHue(seed) }}
       aria-hidden="true"
     >
-      <span className="vinyl-label" />
+      <span className={`vinyl-artwork ${artwork ? "has-artwork" : ""}`}>
+        {artwork && <img src={artwork} alt="" loading="lazy" />}
+      </span>
+      <span className="vinyl-grooves" />
+      <span className="vinyl-center-hole" />
     </div>
   );
 }
@@ -81,9 +125,8 @@ function FavButton({ active, onToggle, className = "" }) {
       aria-pressed={active}
       aria-label={active ? "Bỏ khỏi yêu thích" : "Thêm vào yêu thích"}
       title={active ? "Bỏ khỏi yêu thích" : "Thêm vào yêu thích"}
-      className={`grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-full transition-colors hover:bg-fg/10 ${
-        active ? "text-accent-text" : "text-muted hover:text-fg"
-      } ${className}`}
+      className={`grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-full transition-colors hover:bg-fg/10 ${active ? "text-accent-text" : "text-muted hover:text-fg"
+        } ${className}`}
     >
       <FiHeart size={18} fill={active ? "currentColor" : "none"} />
     </button>
@@ -127,21 +170,20 @@ function SongCard({ song, active, favorite, onToggleActive, onToggleFavorite }) 
   const percent = toPercent(song.score);
   return (
     <article
-      className={`card flex flex-col rounded-xl p-2.5 transition-colors hover:border-fg/40 hover:bg-surface-2 ${
-        active ? "ring-2 ring-accent" : ""
-      }`}
+      className={`card flex flex-col rounded-xl p-2.5 transition-colors hover:border-fg/40 hover:bg-surface-2 ${active ? "ring-2 ring-accent" : ""
+        }`}
     >
       <div className="relative">
         <button
           type="button"
-          onClick={onToggleActive}
-          aria-pressed={active}
-          aria-label={`${active ? "Đóng" : "Phát"} ${song.title}`}
+          onClick={() => openYouTubeSearch(song)}
+          aria-label={`Tìm ${song.title} trên YouTube`}
+          title="Mở bài hát trên YouTube"
           className="group relative grid aspect-square w-full cursor-pointer place-items-center rounded-lg bg-page"
         >
-          <VinylDisc seed={song.id} spinning={active} className="w-[84%]" />
-          <span className="absolute bottom-2 right-2 grid h-9 w-9 place-items-center rounded-full bg-accent text-accent-fg shadow-lg transition-transform group-hover:scale-110">
-            {active ? <FiPause size={16} /> : <FiPlay size={16} className="translate-x-px" />}
+          <VinylDisc seed={song.id} song={song} spinning={active} className="w-[84%]" />
+          <span className={`absolute bottom-2 right-2 grid h-9 w-9 place-items-center rounded-full shadow-lg ${song.url ? "bg-accent text-accent-fg transition-transform group-hover:scale-110" : "bg-muted text-page"}`}>
+            {song.url ? (active ? <FiPause size={16} /> : <FiPlay size={16} className="translate-x-px" />) : <span className="text-xs font-bold">—</span>}
           </span>
         </button>
         <FavButton
@@ -161,7 +203,7 @@ function SongCard({ song, active, favorite, onToggleActive, onToggleFavorite }) 
         <MatchBar percent={percent} />
       </div>
 
-      {active && <SongPlayer song={song} />}
+      {active && song.url && <SongPlayer song={song} />}
     </article>
   );
 }
@@ -172,9 +214,8 @@ function SongRow({ song, index, active, favorite, onToggleActive, onToggleFavori
   const percent = toPercent(song.score);
   return (
     <article
-      className={`card rounded-xl px-3 py-2.5 transition-colors hover:bg-surface-2 ${
-        active ? "ring-2 ring-accent" : ""
-      }`}
+      className={`card rounded-xl px-3 py-2.5 transition-colors hover:bg-surface-2 ${active ? "ring-2 ring-accent" : ""
+        }`}
     >
       <div className="flex items-center gap-3 sm:gap-4">
         <span className="w-6 shrink-0 text-center text-sm font-semibold tabular-nums text-muted">
@@ -183,20 +224,16 @@ function SongRow({ song, index, active, favorite, onToggleActive, onToggleFavori
 
         <button
           type="button"
-          onClick={onToggleActive}
-          aria-pressed={active}
-          aria-label={`${active ? "Đóng" : "Phát"} ${song.title}`}
+          onClick={() => openYouTubeSearch(song)}
+          aria-label={`Tìm ${song.title} trên YouTube`}
+          title="Mở bài hát trên YouTube"
           className="group relative grid h-12 w-12 shrink-0 cursor-pointer place-items-center rounded-full"
         >
-          <VinylDisc seed={song.id} spinning={active} className="w-full" />
+          <VinylDisc seed={song.id} song={song} spinning={active} className="w-full" />
           <span
-            className={`absolute inset-0 m-auto grid h-6 w-6 place-items-center rounded-full bg-accent text-accent-fg transition-opacity ${
-              active
-                ? "opacity-100"
-                : "opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-visible:opacity-100"
-            }`}
+            className="absolute inset-0 m-auto grid h-6 w-6 place-items-center rounded-full bg-accent text-accent-fg transition-opacity opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-visible:opacity-100"
           >
-            {active ? <FiPause size={12} /> : <FiPlay size={12} className="translate-x-px" />}
+            <FiPlay size={12} className="translate-x-px" />
           </span>
         </button>
 
@@ -224,7 +261,7 @@ function SongRow({ song, index, active, favorite, onToggleActive, onToggleFavori
         <FavButton active={favorite} onToggle={onToggleFavorite} />
       </div>
 
-      {active && <SongPlayer song={song} />}
+      {active && song.url && <SongPlayer song={song} />}
     </article>
   );
 }
@@ -241,12 +278,16 @@ function SongListInner({ description, songs, photo, accentColor }) {
   const [activeId, setActiveId] = useState(null);
   const [share, setShare] = useState({ busy: false, message: "" });
 
-  // Bỏ bài không có link phát; đảm bảo mọi bài đều có id
-  const playable = useMemo(
-    () => songs.filter((s) => s.url).map((s) => ({ ...s, id: s.id ?? s.url })),
+  // Hiển thị toàn bộ bài gợi ý, kể cả bài chưa có link nghe.
+  // Gán id ổn định để vẫn lọc và lưu yêu thích được.
+  const suggestedSongs = useMemo(
+    () => songs.map((s, index) => ({
+      ...s,
+      id: s.id ?? s.url ?? `${s.title ?? "song"}-${s.artist ?? "artist"}-${index}`,
+    })),
     [songs]
   );
-  const source = tab === "favorites" ? favorites : playable;
+  const source = tab === "favorites" ? favorites : suggestedSongs;
 
   const uniqueArtists = useMemo(
     () => [
@@ -311,7 +352,7 @@ function SongListInner({ description, songs, photo, accentColor }) {
         photoUrl: photo.url,
         color: photo.color,
         accent: accentColor,
-        songs: playable,
+        songs: suggestedSongs,
         description,
       });
       const file = new File([blob], "soundora-goi-y.png", { type: "image/png" });
@@ -341,7 +382,7 @@ function SongListInner({ description, songs, photo, accentColor }) {
     "inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-semibold transition-colors";
 
   const tabs = [
-    { id: "suggested", label: "Gợi ý", count: playable.length },
+    { id: "suggested", label: "Gợi ý", count: suggestedSongs.length },
     { id: "favorites", label: "Yêu thích", count: favorites.length },
   ];
   const views = [
@@ -405,9 +446,8 @@ function SongListInner({ description, songs, photo, accentColor }) {
                   role="tab"
                   aria-selected={tab === t.id}
                   onClick={() => changeTab(t.id)}
-                  className={`flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-1.5 text-sm font-semibold transition-colors ${
-                    tab === t.id ? "bg-accent text-accent-fg" : "text-muted hover:text-fg"
-                  }`}
+                  className={`flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-1.5 text-sm font-semibold transition-colors ${tab === t.id ? "bg-accent text-accent-fg" : "text-muted hover:text-fg"
+                    }`}
                 >
                   {t.id === "favorites" && (
                     <FiHeart size={14} fill={tab === t.id ? "currentColor" : "none"} />
@@ -426,9 +466,8 @@ function SongListInner({ description, songs, photo, accentColor }) {
                   aria-pressed={view === id}
                   aria-label={label}
                   title={label}
-                  className={`grid h-8 w-9 cursor-pointer place-items-center rounded-full transition-colors ${
-                    view === id ? "bg-accent text-accent-fg" : "text-muted hover:text-fg"
-                  }`}
+                  className={`grid h-8 w-9 cursor-pointer place-items-center rounded-full transition-colors ${view === id ? "bg-accent text-accent-fg" : "text-muted hover:text-fg"
+                    }`}
                 >
                   {id === "grid" ? <FiGrid size={16} /> : <FiList size={16} />}
                 </button>
@@ -444,9 +483,8 @@ function SongListInner({ description, songs, photo, accentColor }) {
                   setCurrentPage(1);
                 }}
                 aria-pressed={mood === "all"}
-                className={`${chipBase} ${
-                  mood === "all" ? "bg-accent text-accent-fg" : "card hover:border-fg/40"
-                }`}
+                className={`${chipBase} ${mood === "all" ? "bg-accent text-accent-fg" : "card hover:border-fg/40"
+                  }`}
               >
                 Tất cả
               </button>
@@ -458,9 +496,8 @@ function SongListInner({ description, songs, photo, accentColor }) {
                     setCurrentPage(1);
                   }}
                   aria-pressed={mood === m}
-                  className={`${chipBase} ${
-                    mood === m ? "bg-accent text-accent-fg" : "card hover:border-fg/40"
-                  }`}
+                  className={`${chipBase} ${mood === m ? "bg-accent text-accent-fg" : "card hover:border-fg/40"
+                    }`}
                 >
                   {moodLabel(m)}
                   <span className="tabular-nums opacity-70">{count}</span>
@@ -585,9 +622,8 @@ function SongListInner({ description, songs, photo, accentColor }) {
                       key={p}
                       onClick={() => setCurrentPage(p)}
                       aria-current={page === p ? "page" : undefined}
-                      className={`${pageBtn} ${
-                        page === p ? "cursor-default bg-accent text-accent-fg" : pageBtnIdle
-                      }`}
+                      className={`${pageBtn} ${page === p ? "cursor-default bg-accent text-accent-fg" : pageBtnIdle
+                        }`}
                     >
                       {p}
                     </button>

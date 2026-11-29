@@ -200,23 +200,60 @@ body {
   animation-play-state: running;
 }
 
-.vinyl-label {
+/* Artwork phủ toàn bộ mặt đĩa, chỉ chừa lỗ tâm */
+.vinyl-artwork {
   position: absolute;
-  inset: 34%;
-  border-radius: 9999px;
+  inset: 0;
+  display: block;
+  overflow: hidden;
+  border-radius: 50%;
   background: linear-gradient(135deg,
       hsl(var(--hue) 85% 58%),
       hsl(calc(var(--hue) + 55) 85% 46%));
-  box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.25);
+  z-index: 1;
 }
 
-.vinyl-label::after {
-  content: "";
-  position: absolute;
-  inset: 41%;
-  border-radius: 9999px;
-  background: var(--page);
+.vinyl-artwork img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
+
+/* Rãnh vinyl và ánh phản chiếu mỏng phủ lên ảnh */
+.vinyl-grooves {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 2;
+  background:
+    repeating-radial-gradient(circle at center,
+      transparent 0 3.2%,
+      rgba(0, 0, 0, 0.10) 3.35% 3.48%,
+      transparent 3.62% 5.2%),
+    conic-gradient(from 20deg,
+      rgba(255, 255, 255, 0.08) 0 8%,
+      transparent 14% 35%,
+      rgba(0, 0, 0, 0.10) 42% 48%,
+      transparent 55% 78%,
+      rgba(255, 255, 255, 0.07) 85% 92%,
+      transparent 100%);
+  mix-blend-mode: soft-light;
+  opacity: 0.72;
+}
+
+
+.vinyl-center-hole {
+  position: absolute;
+  inset: 47%;
+  border-radius: 50%;
+  background: #101010;
+  border: 1px solid rgba(255, 255, 255, .55);
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, .22), inset 0 1px 2px rgba(255, 255, 255, .16);
+  z-index: 3;
+}
+
 
 @media (prefers-reduced-motion: reduce) {
   .vinyl {
